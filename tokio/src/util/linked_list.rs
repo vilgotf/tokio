@@ -5,11 +5,7 @@
 // * Excessive `unsafe {}` blocks hurt readability significantly.
 #![expect(unsafe_op_in_unsafe_fn)]
 
-//! An intrusive double linked list of data.
-//!
-//! The data structure supports tracking pinned nodes. Most of the data
-//! structure's APIs are `unsafe` as they require the caller to ensure the
-//! specified node is actually contained by the list.
+//! Instrusive linked list types.
 
 use core::cell::UnsafeCell;
 use core::fmt;
@@ -17,7 +13,7 @@ use core::marker::PhantomPinned;
 use core::mem::ManuallyDrop;
 use core::ptr::{self, NonNull};
 
-/// An intrusive linked list.
+/// An intrusive doubly-linked list.
 ///
 /// Currently, the list is not emptied on drop. It is the caller's
 /// responsibility to ensure the list is empty before dropping it.
@@ -256,6 +252,114 @@ impl<L: Link> LinkedList<L> {
 }
 
 impl<L: Link> Default for LinkedList<L> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// An intrusive singly-linked list.
+///
+/// Currently, the list is not emptied on drop. It is the caller's
+/// responsibility to ensure the list is empty before dropping it.
+#[cfg(feature = "time")]
+pub(crate) struct SingleLinkedList<L: Link> {
+    /// Linked list head
+    head: Option<NonNull<L::Target>>,
+}
+
+#[cfg(feature = "time")]
+unsafe impl<L: Link> Send for SingleLinkedList<L> where L::Target: Send {}
+#[cfg(feature = "time")]
+unsafe impl<L: Link> Sync for SingleLinkedList<L> where L::Target: Sync {}
+
+#[cfg(feature = "time")]
+impl<L: Link> SingleLinkedList<L> {
+    /// Creates an empty linked list.
+    pub(crate) const fn new() -> Self {
+        Self { head: None }
+    }
+
+    /// Adds an element first in the list.
+    pub(crate) fn push_front(&mut self, val: L::Handle) {
+        // The value should not be dropped, it is being inserted into the list
+        let val = ManuallyDrop::new(val);
+        let ptr = L::as_raw(&val);
+        assert_ne!(self.head, Some(ptr));
+        unsafe {
+            L::pointers(ptr).as_mut().set_next(self.head);
+            L::pointers(ptr).as_mut().set_prev(None);
+
+            if let Some(head) = self.head {
+                L::pointers(head).as_mut().set_prev(Some(ptr));
+            }
+
+            self.head = Some(ptr);
+        }
+    }
+
+    /// Removes the first element from a list and returns it, or None if it is
+    /// empty.
+    pub(crate) fn pop_front(&mut self) -> Option<L::Handle> {
+        unsafe {
+            let head = self.head?;
+            self.head = L::pointers(head).as_ref().get_next();
+
+            if let Some(new_head) = L::pointers(head).as_ref().get_next() {
+                L::pointers(new_head).as_mut().set_prev(None);
+            }
+
+            L::pointers(head).as_mut().set_prev(None);
+            L::pointers(head).as_mut().set_next(None);
+
+            Some(L::from_raw(head))
+        }
+    }
+
+    /// Returns whether the linked list does not contain any node
+    pub(crate) fn is_empty(&self) -> bool {
+        self.head.is_none()
+    }
+
+    /// Removes the specified node from the list
+    ///
+    /// # Safety
+    ///
+    /// The caller **must** ensure that exactly one of the following is true:
+    /// - `node` is currently contained by `self`,
+    /// - `node` is not contained by any list,
+    /// - `node` is currently contained by some other `GuardedLinkedList` **and**
+    ///   the caller has an exclusive access to that list. This condition is
+    ///   used by the linked list in `sync::Notify`.
+    pub(crate) unsafe fn remove(&mut self, node: NonNull<L::Target>) -> Option<L::Handle> {
+        if let Some(prev) = L::pointers(node).as_ref().get_prev() {
+            debug_assert_eq!(L::pointers(prev).as_ref().get_next(), Some(node));
+            L::pointers(prev)
+                .as_mut()
+                .set_next(L::pointers(node).as_ref().get_next());
+        } else {
+            if self.head != Some(node) {
+                return None;
+            }
+
+            self.head = L::pointers(node).as_ref().get_next();
+        }
+
+        if let Some(next) = L::pointers(node).as_ref().get_next() {
+            debug_assert_eq!(L::pointers(next).as_ref().get_prev(), Some(node));
+            L::pointers(next)
+                .as_mut()
+                .set_prev(L::pointers(node).as_ref().get_prev());
+        }
+
+        L::pointers(node).as_mut().set_next(None);
+        L::pointers(node).as_mut().set_prev(None);
+
+        Some(L::from_raw(node))
+    }
+}
+
+#[cfg(feature = "time")]
+impl<L: Link> Default for SingleLinkedList<L> {
     fn default() -> Self {
         Self::new()
     }

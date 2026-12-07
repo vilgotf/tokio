@@ -102,11 +102,9 @@ impl Wheel {
             self.levels[level].add_entry(item);
         }
 
-        debug_assert!({
-            self.levels[level]
-                .next_expiration(self.elapsed)
-                .is_none_or(|e| e.deadline >= self.elapsed)
-        });
+        debug_assert!(self.levels[level]
+            .next_expiration(self.elapsed)
+            .is_none_or(|e| e.deadline >= self.elapsed));
 
         Ok(when)
     }
@@ -162,12 +160,10 @@ impl Wheel {
                     // the current list of timers.  advance to the poll's
                     // current time and do nothing else.
                     self.set_elapsed(now);
-                    break;
+                    return None;
                 }
             }
         }
-
-        self.pending.pop_back()
     }
 
     /// Returns the instant at which the next timeout expires.

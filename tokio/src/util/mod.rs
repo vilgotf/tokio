@@ -99,3 +99,8 @@ pub(crate) mod cacheline;
 cfg_io_driver_impl! {
     pub(crate) mod ptr_expose;
 }
+
+#[cfg(feature = "time")]
+pub(crate) mod timing_wheel;
+#[cfg(feature = "time")]
+pub(crate) use timing_wheel::TimingWheel;

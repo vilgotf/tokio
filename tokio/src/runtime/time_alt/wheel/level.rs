@@ -61,9 +61,7 @@ impl Level {
         let level_range = level_range(self.level);
         let slot_range = slot_range(self.level);
 
-        // Compute the start date of the current level by masking the low bits
-        // of `now` (`level_range` is a power of 2).
-        let level_start = now & !(level_range - 1);
+        let level_start = now - (now % level_range);
         let mut deadline = level_start + slot as u64 * slot_range;
 
         if deadline <= now {
@@ -120,7 +118,7 @@ impl Level {
         // `now` can be occupied by an entry that is a whole rotation away.
         // For the lower levels `level_for` always places an entry in a slot other
         // than the one holding `now`, so `now_slot` is always empty there.
-        let now_slot = ((now / slot_range(self.level)) % LEVEL_MULT as u64) as usize + 1;
+        let now_slot = slot_for(now, self.level) + 1;
         let occupied = self.occupied.rotate_right(now_slot as u32);
         let zeros = occupied.trailing_zeros() as usize;
         let slot = (zeros + now_slot) % LEVEL_MULT;
@@ -185,7 +183,7 @@ fn level_range(level: usize) -> u64 {
 
 /// Converts a duration (milliseconds) and a level to a slot position.
 fn slot_for(duration: u64, level: usize) -> usize {
-    ((duration >> (level * super::BITS_PER_LEVEL)) % LEVEL_MULT as u64) as usize
+    (duration / slot_range(level) % LEVEL_MULT as u64) as usize
 }
 
 #[cfg(all(test, not(loom)))]
